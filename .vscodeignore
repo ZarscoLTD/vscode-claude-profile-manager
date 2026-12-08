@@ -1,0 +1,5 @@
+.git/**
+.gitignore
+*.vsix
+scripts/**
+build.py
