@@ -187,9 +187,15 @@ function activate(context) {
                 );
                 const loggedIn = hasLogin(profiles[name]);
                 const wrong = loggedIn && wrongAccountLogin(profiles[name]);
-                item.description = (isActive ? "(Active in this window)" : "(Click: use in this window)") +
+                const left = loggedIn ? daysLeft(profiles[name]) : null;
+                if (left !== null && left <= WARN_DAYS) {
+                    item.iconPath = new vscode.ThemeIcon('warning', new vscode.ThemeColor('errorForeground'));
+                    item.tooltip = `Login ends in ${Math.max(left, 0)} day(s) - use Re-login to renew it for about 30 more days`;
+                }
+                item.description = (left !== null && left <= WARN_DAYS ? `⚠ login ends in ${Math.max(left, 0)} day(s) - Re-login  ` : '') +
+                    (isActive ? "(Active in this window)" : "(Click: use in this window)") +
                     (!loggedIn ? " ⚠️ not logged in" : (wrong ? ` ⚠️ has the login of ${wrong}` : ""));
-                item.tooltip = profiles[name];
+                if (!item.tooltip) item.tooltip = profiles[name];
                 item.contextValue = isActive ? 'profile-active' : 'profile';
                 item.profileName = name;
                 item.command = {
@@ -222,7 +228,25 @@ function activate(context) {
 
     // Login guard: checks every 5 sec - if a profile gets a wrong account's login, move it to the right place at once
     const asked = new Set(); // ask only once per login
+    function restoreAbandonedRenew() {
+        for (const [name, dir] of Object.entries(getProfiles())) {
+            const r = context.globalState.get('claudeManager.renew.' + name);
+            if (!r) continue;
+            const f = path.join(dir, '.credentials.json');
+            if (hasLogin(dir)) { context.globalState.update('claudeManager.renew.' + name, undefined); continue; } // new login arrived
+            if (Date.now() - r.at < 15 * 60000) continue;
+            try {
+                if (fs.existsSync(r.keep) && !fs.existsSync(f)) {
+                    fs.copyFileSync(r.keep, f);
+                    vscode.window.showInformationMessage(`No new login arrived for "${name}" - its previous login was put back.`);
+                }
+            } catch (e) { /* try again next round */ }
+            context.globalState.update('claudeManager.renew.' + name, undefined);
+        }
+    }
+
     function runGuard() {
+        restoreAbandonedRenew();
         let res;
         try { res = guardCredentials(getProfiles()); } catch (e) { return; } // another window may have fixed it at the same time
         if (res.msgs.length) {
@@ -279,9 +303,18 @@ function activate(context) {
     statusBarItem.command = 'claude-manager.quickSwitch';
     context.subscriptions.push(statusBarItem);
 
+    const warnedExpiry = new Set();
     function updateStatusBar() {
         const active = getActiveProfileName(getProfiles());
-        statusBarItem.text = `$(account) Claude: ${active}`;
+        const left = daysLeft(getProfiles()[active] || '');
+        const soon = left !== null && left <= WARN_DAYS;
+        statusBarItem.text = soon ? `$(warning) Claude: ${active} - login ends in ${Math.max(left, 0)}d` : `$(account) Claude: ${active}`;
+        statusBarItem.backgroundColor = soon ? new vscode.ThemeColor('statusBarItem.errorBackground') : undefined;
+        if (soon && !warnedExpiry.has(active)) {
+            warnedExpiry.add(active);
+            vscode.window.showWarningMessage(`The Claude login of "${active}" ends in ${Math.max(left, 0)} day(s). Re-login now to get about 30 more days.`, 'Re-login now')
+                .then(c => { if (c) vscode.commands.executeCommand('claude-manager.relogin', { profileName: active }); });
+        }
         statusBarItem.tooltip = 'Switch / add a Claude account';
         statusBarItem.show();
     }
@@ -384,6 +417,16 @@ function activate(context) {
     context.subscriptions.push(disposable);
 
     // An empty token (Claude Code clears tokens when a refresh fails) also counts as not logged in
+    // Claude logins end about 30 days after logging in (refreshTokenExpiresAt in .credentials.json). Days left, or null.
+    function daysLeft(dir) {
+        try {
+            const c = JSON.parse(fs.readFileSync(path.join(dir, '.credentials.json'), 'utf8')).claudeAiOauth;
+            if (!c || !c.refreshToken || !c.refreshTokenExpiresAt) return null;
+            return Math.floor((c.refreshTokenExpiresAt - Date.now()) / 86400000);
+        } catch (e) { return null; }
+    }
+    const WARN_DAYS = 7;
+
     function hasLogin(dir) {
         try {
             const c = JSON.parse(fs.readFileSync(path.join(dir, '.credentials.json'), 'utf8'));
@@ -485,7 +528,10 @@ function activate(context) {
                 `"${name}" is already logged in. Back up the current login and log in again?`, { modal: true }, ok);
             if (c !== ok) return;
             const f = path.join(dir, '.credentials.json');
-            fs.renameSync(f, `${f}.bak-relogin-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+            const keep = `${f}.bak-relogin-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+            fs.renameSync(f, keep);
+            // no new login within 15 minutes (cancelled, wrong browser account ...): the old login comes back by itself
+            context.globalState.update('claudeManager.renew.' + name, { keep, at: Date.now() });
         }
         linkAllProfiles();
         swapProfile(dir, name);
