@@ -1,7 +1,7 @@
 # Profile Manager for Claude Code
 
 Use several Claude Code accounts on one computer: each VS Code window can run a different account, while the chat history is
-shared. Unofficial community extension by ZARSX - not made by or affiliated with Anthropic.
+shared. Unofficial community extension by Zarsx - not made by or affiliated with Anthropic.
 
 ## Features
 - **One account per window** - the sidebar "Claude Profiles" lists your accounts; click one to use it in this window
