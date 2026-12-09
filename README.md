@@ -32,3 +32,19 @@ or Extensions view > ... > Install from VSIX.
 
 ## Build
 `npx @vscode/vsce package --allow-star-activation`
+
+## Commands (Command Palette)
+| Command | What it does |
+|---|---|
+| Claude Profiles: Add / Switch Account | Add a new account or switch this window to another one |
+| Claude Profiles: Switch Account | Quick pick of your accounts |
+| Claude Profiles: Open Terminal for Account (no switch) | A terminal logged in as another account, this window unchanged |
+| Claude Profiles: Re-login Account | Set the login aside and log in again |
+| Claude Profiles: Rename Account / Remove Account | Manage the list (Remove keeps the folder on disk) |
+
+## Requirements
+VS Code 1.80 or newer (also Cursor, VSCodium and other VS Code based editors) with the Claude Code extension or CLI. Linux, macOS
+and Windows.
+
+## Support
+Issues and ideas: https://insights.zarsx.in/contact. Made by Zars Company (ZARSCO); not affiliated with Anthropic.
